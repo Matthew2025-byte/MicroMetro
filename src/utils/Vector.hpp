@@ -45,7 +45,7 @@ struct Vector : VectorData<N, T> {
 		else if constexpr (N == 3) return i == 0 ? this->x : (i == 1 ? this->y : this->z);
 		else return this->data[i];
 	}
-	constexpr const std::size_t size() const noexcept { return N; }
+	constexpr std::size_t size() const noexcept { return N; }
 
 	constexpr Vector operator+(const Vector& other) const noexcept {
 		Vector result{};

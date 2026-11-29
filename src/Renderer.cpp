@@ -1,5 +1,7 @@
 #include "Renderer.hpp"
 
+#include <imgui_impl_sdlrenderer3.h>
+
 #include "utils/Vector.hpp"
 
 namespace {
@@ -40,7 +42,7 @@ Renderer::Renderer(SDL_Window* window) {
 	trainCarriage = createRect(renderer, 2, 1);
 }
 
-void Renderer::drawShape(TextureShape type, Vector2f center, float width, SDL_Color color, double rotation) {
+void Renderer::drawShape(TextureShape type, Vector2f center, float width, SDL_Color color, double rotation) const {
 	SDL_Texture* tex;
 	float height = width;
 	switch (type) {
@@ -68,7 +70,7 @@ void Renderer::drawShape(TextureShape type, Vector2f center, float width, SDL_Co
 	SDL_SetTextureAlphaMod(tex, color.a);
 	SDL_RenderTextureRotated(this->renderer, tex, NULL, &rect, rotation, &point, SDL_FlipMode::SDL_FLIP_NONE);
 }
-void Renderer::drawPath(std::vector<Vector2f> points, float width, SDL_Color color) {
+void Renderer::drawPath(std::vector<Vector2f> points, float width, SDL_Color color) const {
 	if (points.size() < 2) return;
 	SDL_FColor col{ color.r / 255.f, color.g / 255.f, color.b / 255.f, color.a / 255.f };
 	std::vector<SDL_Vertex> verts;
@@ -91,7 +93,7 @@ void Renderer::drawPath(std::vector<Vector2f> points, float width, SDL_Color col
 	SDL_RenderGeometry(this->renderer, nullptr, verts.data(), int(verts.size()), idx.data(), int(idx.size()));
 }
 
-void Renderer::drawOverlay(World& world) {
+void Renderer::drawOverlay(World& world) const {
 	Vector2i windowSize{ 0, 0 };
 	SDL_GetRenderOutputSize(renderer, &windowSize.x, &windowSize.y);
 	int circleSize = 30;
@@ -116,7 +118,7 @@ void Renderer::render(World& world) {
 		}
 		for (const auto& train : line.trains) {
 			if (!train.segment) continue;
-			auto [pos, angle] = train.getPos(*train.segment);
+			auto [pos, angle] = line.trainPos(train);
 			drawShape(TextureShape::Carriage, pos, 50, line.color, angle);
 		}
 	}
@@ -140,6 +142,7 @@ void Renderer::render(World& world) {
 	SDL_RenderTexture(renderer, target, NULL, NULL);
 
 	drawOverlay(world);
+	ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
 	SDL_RenderPresent(renderer);
 }
 

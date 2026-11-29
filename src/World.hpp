@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -20,7 +21,7 @@ Vector2f getIntercept(Vector2f a, Vector2f b) {
 	return intercept;
 }
 
-inline std::vector<Vector2f> makePath(Vector2f start, Vector2f mid, Vector2f end, float radius = 25.f) {
+std::vector<Vector2f> makePath(Vector2f start, Vector2f mid, Vector2f end, float radius = 25.f) {
 	constexpr float epsilon = 1e-3f;
 	Vector2f v1 = mid - start, v2 = end - mid;
 	float d1 = v1.magnitude(), d2 = v2.magnitude();
@@ -47,24 +48,40 @@ inline std::vector<Vector2f> makePath(Vector2f start, Vector2f mid, Vector2f end
 	points.push_back(end);
 	return points;
 }
+double lerpAngle(double a, double b, double t) {
+	double delta = std::fmod(b - a + 540, 360) - 180;
+	return a + delta * t;
+}
+double smooth(double t) {
+	t = std::clamp(t, 0.0, 1.0);
+	return t * t * (3 - 2 * t);
+}
+double cornerHeading(Vector2f a, Vector2f b, Vector2f c) {
+	constexpr double toDegrees = 180 / SDL_PI_D;
+	constexpr float epsilon = 1e-3f;
+	double inAngle = std::atan2(b.y - a.y, b.x - a.x) * toDegrees;
+	double outAngle = std::atan2(c.y - b.y, c.x - b.x) * toDegrees;
+	return lerpAngle(inAngle, outAngle, 0.5);
+}
 }  // namespace
 enum class TextureShape { Square, Circle, Triangle, Carriage, Bullet };
+
+namespace Rail {
 class Station {
-   public:
+public:
 	const Vector2f& getPos() const { return pos; }
 	TextureShape getType() const { return type; }
 
 	Station() = default;
 	Station(Vector2f pos) : pos(pos), type(TextureShape::Circle) {}
 
-   private:
+private:
 	Vector2f pos;
-	TextureShape type;
+	TextureShape type = TextureShape::Circle;
 };
 struct RailSegment {
 	std::array<Station*, 2> stations;
 	Vector2f midpoint;
-	std::array<bool, 2> end{ false, false };
 
 	std::tuple<float, float> dist() const {
 		float first = (stations[0]->getPos() - midpoint).magnitude();
@@ -104,9 +121,12 @@ struct Train {
 		if (type == TextureShape::Carriage) speed = CarriageSpeed;
 		else speed = BulletSpeed;
 	}
-	std::tuple<Vector2f, double> getPos(const RailSegment& seg) const {
+	std::tuple<Vector2f, double> getPos(const RailSegment& seg,
+										std::optional<Vector2f> prev = {},	// e.g. previous segment's midpoint
+										std::optional<Vector2f> next = {},	// e.g. next segment's midpoint
+										float blendLen = 20.f) const {
 		constexpr double toDegrees = 180 / SDL_PI_D;
-		constexpr float epsilon = 1e-3;
+		constexpr float epsilon = 1e-3f;
 		auto [d1, d2] = seg.dist();
 		auto [phi, tanLen] = seg.arc();
 		Vector2f start = seg.stations[0]->getPos(), end = seg.stations[1]->getPos(), mid = seg.midpoint;
@@ -115,28 +135,60 @@ struct Train {
 		Vector2f dOut = d2 > epsilon ? (end - mid) / d2 : dIn;
 		if (d1 <= epsilon) dIn = dOut;
 
+		bool hasArc = tanLen > epsilon;
 		float leg1 = d1 - tanLen;
-		if (dist < leg1 || tanLen == 0) {
-			if (tanLen == 0 && dist >= d1) return { mid + dOut * (dist - d1), std::atan2(dOut.y, dOut.x) * toDegrees };
-			return { start + dIn * dist, std::atan2(dIn.y, dIn.x) * toDegrees };
-		}
-
-		float radius = tanLen / std::tan(phi / 2);
+		float radius = hasArc ? tanLen / std::tan(phi / 2) : 0.f;
 		float arcLen = radius * phi;
-		if (dist < leg1 + arcLen) {
-			float sign = (dIn.x * dOut.y - dIn.y * dOut.x) > 0 ? 1 : -1;
+		float total = hasArc ? leg1 + arcLen + (d2 - tanLen) : d1 + d2;
+
+		Vector2f pos, dir;
+		if (!hasArc) {
+			if (dist >= d1) {
+				pos = mid + dOut * (dist - d1);
+				dir = dOut;
+			} else {
+				pos = start + dIn * dist;
+				dir = dIn;
+			}
+		} else if (dist < leg1) {
+			pos = start + dIn * dist;
+			dir = dIn;
+		} else if (dist < leg1 + arcLen) {
+			float sign = (dIn.x * dOut.y - dIn.y * dOut.x) > 0 ? 1.f : -1.f;
 			Vector2f p1 = mid - dIn * tanLen;
 			Vector2f center = p1 + Vector2f{ -dIn.y * sign, dIn.x * sign } * radius;
 			float ang = sign * (dist - leg1) / radius;
 			float cs = std::cos(ang), sn = std::sin(ang);
-
 			auto rot = [&](Vector2f v) { return Vector2f{ v.x * cs - v.y * sn, v.x * sn + v.y * cs }; };
-			Vector2f dir = rot(dIn);
-			return { center + rot(p1 - center), std::atan2(dir.y, dir.x) * toDegrees };
+			dir = rot(dIn);
+			pos = center + rot(p1 - center);
+		} else {
+			Vector2f p2 = mid + dOut * tanLen;
+			pos = p2 + dOut * (dist - leg1 - arcLen);
+			dir = dOut;
 		}
 
-		Vector2f p2 = mid + dOut * tanLen;
-		return { p2 + dOut * (dist - leg1 - arcLen), std::atan2(dOut.y, dOut.x) * toDegrees };
+		double heading = std::atan2(dir.y, dir.x) * toDegrees;
+
+		float blend = std::min(blendLen, total * 0.5f);
+		if (blend > epsilon) {
+			if (prev && dist < blend) {
+				double inAngle = std::atan2(start.y - prev->y, start.x - prev->x) * toDegrees;
+				double outAngle = heading;
+				double u = 0.5 + 0.5 * (dist / blend);
+				heading = lerpAngle(inAngle, outAngle, smooth(u));
+			}
+
+			float remaining = total - dist;
+			if (next && remaining < blend) {
+				double inAngle = heading;
+				double outAngle = std::atan2(next->y - end.y, next->x - end.x) * toDegrees;
+				double u = 0.5 - 0.5 * (remaining / blend);
+				heading = lerpAngle(inAngle, outAngle, smooth(u));
+			}
+		}
+
+		return { pos, heading };
 	}
 
 	static constexpr float BulletSpeed = 100;
@@ -154,6 +206,15 @@ struct RailLine {
 
 	RailLine(SDL_Color color) : color(color) {}
 
+	void addSegment(RailSegment segment) {
+		for (std::size_t i = 0; i < line.size(); ++i) {
+			if (line[i]->stations[0] == segment.stations[1]) {
+				insert(segment, i);
+				return;
+			}
+		}
+		append(segment);
+	}
 	void update(float dt) {
 		for (auto& train : trains) {
 			train.dist += train.speed * dt;
@@ -163,6 +224,7 @@ struct RailLine {
 			float length = (*this)[index].length();
 			if (train.dist > length) {
 				if ((*this)[index].stations[1] != (*this)[index + 1].stations[0]) {
+					train.dist = length;
 					train.speed *= -1;
 					continue;
 				}
@@ -171,33 +233,37 @@ struct RailLine {
 				continue;
 			} else if (train.dist < 0) {
 				std::size_t prevIndex = (index + n - 1) % n;
-				if ((*this)[prevIndex].stations[1] != (*this)[index - 1].stations[0]) {
+				if ((*this)[prevIndex].stations[1] != (*this)[index].stations[0]) {
+					train.dist = 0;
 					train.speed *= -1;
 					continue;
 				}
-				train.segment = &(*this)[prevIndex - 1];
+				train.segment = &(*this)[prevIndex];
 				train.dist += (*this)[prevIndex].length();
 			}
 		}
 	}
 
 	bool isEnd(Station* station) const {
-		for (const auto& seg : line) {
-			if (seg->stations[0] == station && seg->end[0]) return true;
-			if (seg->stations[1] == station && seg->end[1]) return true;
-		}
+		if (line.empty()) return false;
+		if (line.front()->stations[0] == station) return true;
+		if (line.back()->stations[1] == station) return true;
 		return false;
 	}
-	void addSegment(RailSegment segment) {
-		for (std::size_t i = 0; i < line.size(); ++i) {
-			if (line[i]->stations[0] == segment.stations[1]) {
-				insert(segment, i);
-				updateEnd();
-				return;
-			}
+	std::tuple<Vector2f, double> trainPos(const Train& train) const {
+		const std::size_t n = line.size();
+		const std::size_t index = getIndex(train.segment);
+		const RailSegment& seg = *line[index];
+		std::optional<Vector2f> prev, next;
+		if (loop || index > 0) {
+			const RailSegment& p = *line[(index + n - 1) % n];
+			if (p.stations[1] == seg.stations[0]) prev = p.midpoint;
 		}
-		append(segment);
-		updateEnd();
+		if (loop || index + 1 < n) {
+			const RailSegment& nx = *line[(index + 1) % n];
+			if (nx.stations[0] == seg.stations[1]) next = nx.midpoint;
+		}
+		return train.getPos(seg, prev, next);
 	}
 	std::size_t getIndex(const RailSegment* segment) const {
 		for (std::size_t i = 0; i < line.size(); ++i) {
@@ -212,7 +278,7 @@ struct RailLine {
 	auto begin() const { return line.begin(); }
 	auto end() const { return line.end(); }
 
-   private:
+private:
 	void insert(RailSegment segment, std::size_t index) {
 		assert(index < line.size() && "Index out of bounds");
 
@@ -230,29 +296,18 @@ struct RailLine {
 
 		line.push_back(std::make_unique<RailSegment>(segment));
 	}
-	void updateEnd() {
-		for (auto& seg : line) {
-			seg->end = { false, false };
-		}
-		if (line.front()->stations[0] == line.back()->stations[1]) {
-			loop = true;
-			return;
-		}
-		line.front()->end = { true, false };
-		line.back()->end = { false, true };
-	}
 };
-
+}
 struct DragState {
-	Station* startStation;
+	Rail::Station* startStation;
 	Vector2f intercept;
 	Vector2f current;
 };
 struct World {
-	std::vector<std::unique_ptr<Station>> stations;
-	std::vector<RailLine> lines;
+	std::vector<std::unique_ptr<Rail::Station>> stations;
+	std::vector<Rail::RailLine> lines;
 
-	Station* hoverStation = nullptr;
+	Rail::Station* hoverStation = nullptr;
 	std::optional<DragState> activeDrag;
 	bool rightMouseDown = false;
 
@@ -266,7 +321,7 @@ struct World {
 		railColors[3] = { 255, 165, 0, 255 };
 
 		for (const auto& color : railColors) {
-			lines.emplace_back(RailLine(color));
+			lines.emplace_back(Rail::RailLine(color));
 		}
 	}
 
@@ -307,7 +362,7 @@ struct World {
 				onLeftMouseDown();
 			} else if (event->button.button == SDL_BUTTON_RIGHT && !rightMouseDown) {
 				rightMouseDown = true;
-				stations.emplace_back(std::make_unique<Station>(Vector2f{ event->button.x, event->button.y }));
+				stations.emplace_back(std::make_unique<Rail::Station>(Vector2f{ event->button.x, event->button.y }));
 			}
 		} else if (event->type == SDL_EVENT_MOUSE_BUTTON_UP) {
 			if (event->button.button == SDL_BUTTON_LEFT) {

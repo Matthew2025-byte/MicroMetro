@@ -5,13 +5,16 @@
 #include <memory>
 #include <vector>
 
+#include "DebugOverlay.hpp"
 #include "Renderer.hpp"
 #include "World.hpp"
 #include "utils/Vector.hpp"
 
+namespace {
 struct AppState {
-	SDL_Window* window;
-	std::unique_ptr<Renderer> renderer;
+	SDL_Window* window = nullptr;
+	std::unique_ptr<Renderer> renderer = nullptr;
+	DebugOverlay debugOverlay;
 
 	World world;
 
@@ -19,6 +22,7 @@ struct AppState {
 		if (window) SDL_DestroyWindow(window);
 	}
 };
+}  // namespace
 
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
 	*appstate = new AppState();
@@ -27,6 +31,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
 
 	app.window = SDL_CreateWindow("MicroMetro", 1280, 720, NULL);
 	app.renderer = std::make_unique<Renderer>(app.window);
+	app.debugOverlay = DebugOverlay(app.window, app.renderer->getRenderer());
 
 	return SDL_APP_CONTINUE;
 }
@@ -38,6 +43,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 	SDL_GetMouseState(&mouse.x, &mouse.y);
 	app.world.update(0.01, mouse);
 
+	app.debugOverlay.DrawOverlay(app.renderer->getRenderer(), app.world);
 	app.renderer->render(app.world);
 
 	return SDL_APP_CONTINUE;
@@ -46,6 +52,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
 	AppState& app = *static_cast<AppState*>(appstate);
 
+	ImGui_ImplSDL3_ProcessEvent(event);
 	app.world.processEvent(event);
 
 	if (event->type == SDL_EVENT_QUIT) return SDL_APP_SUCCESS;

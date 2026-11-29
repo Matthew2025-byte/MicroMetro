@@ -4,15 +4,14 @@
 #include "World.hpp"
 #include "utils/Vector.hpp"
 
-namespace {}
 class Renderer {
    public:
 	void render(World& world);
 
 	Renderer(SDL_Window* window);
 
-	void drawShape(TextureShape type, Vector2f center, float width, SDL_Color color, double rotation = 0);
-	SDL_Renderer* getRenderer() { return renderer; }
+	void drawShape(TextureShape type, Vector2f center, float width, SDL_Color color, double rotation = 0) const;
+	SDL_Renderer* getRenderer() const { return renderer; }
 
    private:
 	SDL_Renderer* renderer;
@@ -25,7 +24,7 @@ class Renderer {
 	SDL_Texture* triangle;
 	SDL_Texture* trainCarriage;
 
-	void drawPath(std::vector<Vector2f> points, float width, SDL_Color color);
-	void drawOverlay(World& world);
+	void drawPath(std::vector<Vector2f> points, float width, SDL_Color color) const;
+	void drawOverlay(World& world) const;
 	void ensureTarget();
 };
