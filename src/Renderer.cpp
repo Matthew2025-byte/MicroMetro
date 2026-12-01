@@ -33,7 +33,7 @@ SDL_Texture* createRect(SDL_Renderer* renderer, int width, int height) {
 SDL_Texture* createTriangle(SDL_Renderer* renderer) { return nullptr; }
 }  // namespace
 
-Renderer::Renderer(SDL_Window* window) {
+Renderer::Renderer(SDL_Window* window) : window(window){
 	SDL_SetHint(SDL_HINT_RENDER_VSYNC, "1");
 	renderer = SDL_CreateRenderer(window, NULL);
 
@@ -107,7 +107,10 @@ void Renderer::drawOverlay(World& world) const {
 void Renderer::render(World& world) {
 	ensureTarget();
 	SDL_SetRenderTarget(renderer, target);
-	SDL_SetRenderScale(renderer, Supersample, Supersample);
+
+	float density = SDL_GetWindowPixelDensity(window);
+	float scale = Supersample * density;
+	SDL_SetRenderScale(renderer, scale, scale);
 
 	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
 	SDL_RenderClear(renderer);
@@ -142,13 +145,17 @@ void Renderer::render(World& world) {
 	SDL_RenderTexture(renderer, target, NULL, NULL);
 
 	drawOverlay(world);
+
+	ImGuiIO& io = ImGui::GetIO();
+	SDL_SetRenderScale(renderer, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
 	ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
+
 	SDL_RenderPresent(renderer);
 }
 
 void Renderer::ensureTarget() {
 	int w, h;
-	SDL_GetCurrentRenderOutputSize(renderer, &w, &h);
+	SDL_GetRenderOutputSize(renderer, &w, &h);
 	if (target && w == targetW && h == targetH) return;
 
 	if (target) SDL_DestroyTexture(target);

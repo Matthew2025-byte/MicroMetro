@@ -14,8 +14,9 @@ class Renderer {
 	SDL_Renderer* getRenderer() const { return renderer; }
 
    private:
+	SDL_Window* window;
 	SDL_Renderer* renderer;
-	static constexpr int Supersample = 4;
+	static constexpr int Supersample = 1;
 	SDL_Texture* target = nullptr;
 	int targetW = 0, targetH = 0;
 

@@ -29,7 +29,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
 	AppState& app = *static_cast<AppState*>(*appstate);
 	SDL_Init(SDL_INIT_VIDEO);
 
-	app.window = SDL_CreateWindow("MicroMetro", 1280, 720, NULL);
+	app.window = SDL_CreateWindow("MicroMetro", 1280, 720, SDL_WINDOW_HIGH_PIXEL_DENSITY);
 	app.renderer = std::make_unique<Renderer>(app.window);
 	app.debugOverlay = DebugOverlay(app.window, app.renderer->getRenderer());
 
